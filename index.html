@@ -1,0 +1,174 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conect Cell</title>
+<meta name="claude:search" content="Aplicativo da assistência técnica de celular Conect Cell: calculadora de orçamento, histórico e controle de ordens de serviço com mensagens de WhatsApp. Visual preto e azul escuro.">
+<style>
+:root{color-scheme:dark;--bg:#000;--card:#08152e;--in:#030a18;--line:#24406f;--txt:#fff;--blue:#14468f;--red:#8f1d2c;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--txt);font:18px/1.45 system-ui,sans-serif}
+main,header,footer{max-width:640px;margin:auto;padding:12px}
+h1{margin:4px 0;font-size:2rem;border-left:8px solid var(--blue);padding-left:12px}h2{font-size:1.25rem}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;position:sticky;top:env(safe-area-inset-top,0);background:var(--bg);padding:8px 0;z-index:2}
+button,.btn{min-height:54px;border:1px solid var(--line);border-radius:10px;background:var(--blue);color:var(--txt);font:600 1rem system-ui,sans-serif;padding:8px 12px;cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center}
+button.sec,nav button{background:var(--card)}nav button[aria-current=true]{background:var(--blue);border-color:#fff}button.del{background:var(--red)}button:disabled{opacity:.5}
+label{display:block;margin:10px 0 0}input,select,textarea{width:100%;min-height:52px;margin-top:4px;background:var(--in);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+:focus-visible{outline:3px solid #fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.row.big{font-size:1.4rem;font-weight:700}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}pre{white-space:pre-wrap;font:inherit;background:var(--in);padding:10px;border-radius:10px}
+.warn{border-color:#fff;background:var(--red)}.n{font-size:1.5rem;font-weight:700;display:block}
+dialog{background:var(--card);color:var(--txt);border:1px solid #fff;border-radius:14px;max-width:90vw}
+#toast{position:fixed;left:12px;right:12px;bottom:0;margin-bottom:calc(12px + env(safe-area-inset-bottom,0));background:#fff;color:#000;border-radius:10px;padding:14px;z-index:5;text-align:center}
+footer{font-size:.95rem}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Conect Cell</h1><div>Assistência técnica e acessórios para celular</div></header>
+<main>
+<nav><button data-tab="calc">Orçamento</button><button data-tab="hist">Histórico</button><button data-tab="serv">Serviços</button></nav>
+<div id="aviso" class="card">Carregando seus dados…</div>
+
+<section id="calc">
+<h2 id="tOrc">Novo orçamento</h2>
+<form id="fo" autocomplete="off"></form>
+<div class="card" id="res" aria-live="polite"></div>
+<h2>Mensagem para o cliente</h2><pre id="msg"></pre>
+<div class="g"><button id="copiar">Copiar mensagem</button><button id="salvar" disabled>Salvar no histórico</button></div>
+<div class="g"><button class="sec" id="limpar">Limpar orçamento</button></div>
+</section>
+
+<section id="hist" hidden><label>Buscar por cliente, aparelho ou serviço<input id="bh" type="search"></label><div id="lh"></div></section>
+
+<section id="serv" hidden>
+<div class="g" id="resumo"></div>
+<div class="g"><button id="novo" disabled>Cadastrar serviço</button></div>
+<div id="boxS" class="card" hidden><h2 id="tS"></h2><form id="fs" autocomplete="off"></form><p id="saldoS" class="row big"></p><div class="g"><button id="salvarS">Salvar serviço</button><button class="sec" id="cancelarS">Cancelar</button></div></div>
+<label>Buscar por cliente, aparelho ou nº da OS<input id="bs" type="search"></label>
+<label>Filtrar por status<select id="filtro"></select></label><div id="ls"></div>
+</section>
+</main>
+<footer>Av. 15 de Novembro, nº 1970<br>Horário normal: das 8h às 12h e das 14h às 18h<br>WhatsApp: (89) 9 9994-8492<br>Instagram: @conect_cell_67</footer>
+<dialog id="dlg"><p id="dtxt"></p><div class="g"><button class="sec" id="nao">Cancelar</button><button class="del" id="sim">Apagar</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id);
+const ST=['Recebido','Em análise','Aguardando peça','Em conserto','Pronto para retirada','Entregue'];
+const BRL=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+function num(s){s=String(s||'').replace(/[^\d.,]/g,'');if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return parseFloat(s)||0}
+const cent=v=>Math.round((v+Number.EPSILON)*100)/100;
+const hoje=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const dataBR=d=>d?d.split('-').reverse().join('/'):'';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+
+let orcs=[],servs=[],ultimaOS=0,editO=null,editS=null,orcOrigem=null,store=null;
+
+// Armazenamento: banco privado do Artifact; senão, o navegador
+async function iniciar(){
+  let aviso='';
+  try{
+    const db=window.claude&&await claude.use('db'),user=db&&await claude.use('user'),uid=user&&await user.id();
+    if(db&&uid){const base='data/users/'+uid;
+      store={async ler(){const s=await db.collection(base).get();return s.docs.map(d=>({...d.data(),id:d.id}))},
+        set:(o)=>db.doc(base+'/'+o.id).set(o),del:id=>db.doc(base+'/'+id).delete()};
+    }else if(!window.claude){
+      const K='conectcell';localStorage.setItem(K+'t','1');localStorage.removeItem(K+'t');
+      const ler=()=>JSON.parse(localStorage.getItem(K)||'[]'),grava=a=>localStorage.setItem(K,JSON.stringify(a));
+      store={async ler(){return ler()},async set(o){grava([...ler().filter(x=>x.id!==o.id),o])},async del(id){grava(ler().filter(x=>x.id!==id))}};
+      aviso='Os dados ficam salvos somente neste navegador e neste aparelho. Limpar os dados do navegador apaga tudo.';
+    }
+    if(!store)throw 0;
+    const todos=await store.ler();
+    orcs=todos.filter(x=>x.tipo==='orc');servs=todos.filter(x=>x.tipo==='os');
+    ultimaOS=todos.find(x=>x.id==='cfg')?.ultimaOS||0;
+    $('salvar').disabled=$('novo').disabled=false;
+  }catch(e){store=null;aviso='Não é possível salvar permanentemente agora. Nada será guardado no histórico nem nos serviços. Entre na sua conta e reabra o aplicativo.'}
+  $('aviso').textContent=aviso;$('aviso').hidden=!aviso;$('aviso').classList.toggle('warn',!store);
+  listaH();listaS();
+}
+async function gravar(f){try{await f();return true}catch(e){toast('NÃO foi salvo. Verifique a internet e tente de novo.');return false}}
+
+let tt;function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,3500)}
+function confirma(t){$('dtxt').textContent=t;$('dlg').showModal();return new Promise(r=>{const f=v=>{$('dlg').close();r(v)};$('sim').onclick=()=>f(true);$('nao').onclick=()=>f(false);$('dlg').oncancel=()=>r(false)})}
+async function copia(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)return toast('Não consegui copiar. Selecione o texto e copie.')}toast('Mensagem copiada')}
+function aba(n){for(const s of ['calc','hist','serv'])$(s).hidden=s!==n;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===n));scrollTo(0,0)}
+
+function campos(form,lista){form.innerHTML=lista.map(([n,l,t])=>`<label>${l}${t==='area'?`<textarea name="${n}" rows="2"></textarea>`:t==='status'?`<select name="${n}">${ST.map(s=>`<option>${s}</option>`).join('')}</select>`:`<input name="${n}" ${t==='money'?'inputmode="decimal" placeholder="0,00"':`type="${t||'text'}"`}>`}</label>`).join('')}
+const dados=f=>Object.fromEntries(new FormData(f));
+const preenche=(f,o)=>{for(const e of f.elements)if(e.name)e.value=o[e.name]??''};
+
+campos($('fo'),[['cliente','Nome do cliente'],['aparelho','Aparelho/modelo'],['servico','Serviço (escolha ou digite outro)'],['custo','Custo da peça (R$)','money'],['margem','Margem sobre a peça (%)','money'],['mao','Mão de obra (R$)','money'],['outros','Outros custos (R$)','money'],['desconto','Desconto (R$)','money'],['sinal','Sinal/entrada (R$)','money'],['prazo','Prazo'],['garantia','Garantia']]);
+const sel=document.createElement('select');sel.setAttribute('aria-label','Serviços comuns');
+sel.innerHTML=['Escolher serviço comum…','Troca de tela','Troca de bateria','Troca de conector de carga'].map((s,i)=>`<option value="${i?s:''}">${s}</option>`).join('');
+$('fo').servico.before(sel);sel.onchange=()=>{if(sel.value)$('fo').servico.value=sel.value;calc()};
+
+function contas(o){const peca=cent(num(o.custo)*(1+num(o.margem)/100)),total=cent(peca+num(o.mao)+num(o.outros)-num(o.desconto));return{peca,total,saldo:cent(total-num(o.sinal)),lucro:cent(total-num(o.custo)-num(o.outros))}}
+function msgOrc(o){const c=contas(o),l=[`Olá${o.cliente?', '+o.cliente.trim():''}! Segue seu orçamento:`];
+  const add=(r,v)=>{if(v&&v.trim())l.push(r+': '+v.trim())};
+  add('Aparelho',o.aparelho);add('Serviço',o.servico);
+  if(['custo','mao','outros'].some(k=>num(o[k])))l.push('Total: '+BRL(c.total));
+  if(num(o.sinal)){l.push('Sinal/entrada: '+BRL(num(o.sinal)));l.push('Saldo na retirada: '+BRL(c.saldo))}
+  add('Prazo',o.prazo);add('Garantia',o.garantia);l.push('','Conect Cell');return l.join('\n')}
+const linha=(a,b,c='')=>`<div class="row ${c}"><span>${a}</span><span>${b}</span></div>`;
+function calc(){const o=dados($('fo')),c=contas(o);
+  $('res').innerHTML=linha('Peça com margem',BRL(c.peca))+linha('Total',BRL(c.total),'big')+linha('Saldo na retirada',BRL(c.saldo))+linha('Lucro estimado (só você vê)',BRL(c.lucro))+(c.total<0?'<p><b>Atenção: o desconto é maior que o valor.</b></p>':c.saldo<0?'<p><b>Atenção: o sinal é maior que o total.</b></p>':'');
+  $('msg').textContent=msgOrc(o)}
+function limpar(){$('fo').reset();sel.value='';editO=null;$('tOrc').textContent='Novo orçamento';calc()}
+$('fo').oninput=calc;$('fo').onsubmit=$('fs').onsubmit=e=>e.preventDefault();
+$('copiar').onclick=()=>copia($('msg').textContent);$('limpar').onclick=limpar;
+$('salvar').onclick=async()=>{const o=dados($('fo'));if(!o.cliente.trim()&&!o.aparelho.trim())return toast('Preencha o cliente ou o aparelho.');
+  const c=contas(o);if(c.total<0||c.saldo<0)return toast('Confira o desconto e o sinal.');
+  const r={...o,id:editO||'o'+Date.now(),tipo:'orc',criado:orcs.find(x=>x.id===editO)?.criado||hoje()};
+  $('salvar').disabled=true;
+  if(await gravar(()=>store.set(r))){orcs=[r,...orcs.filter(x=>x.id!==r.id)];editO=r.id;$('tOrc').textContent='Editando orçamento salvo';listaH();toast('Orçamento salvo no histórico')}
+  $('salvar').disabled=false};
+
+function listaH(){const q=norm($('bh').value),l=orcs.filter(o=>norm(o.cliente+' '+o.aparelho+' '+o.servico).includes(q)).sort((a,b)=>b.id.localeCompare(a.id));
+  $('lh').innerHTML=l.map(o=>{const c=contas(o);return `<div class="card" data-id="${o.id}"><b>${esc(o.cliente||'Sem nome')}</b><br>${esc([o.aparelho,o.servico].filter(Boolean).join(', '))}<br>${dataBR(o.criado)}${linha('Total',BRL(c.total))}${linha('Saldo',BRL(c.saldo))}${linha('Lucro estimado',BRL(c.lucro))}<div class="g"><button data-a="editO">Abrir e editar</button><button data-a="copO">Copiar mensagem</button><button data-a="virar">Virar serviço</button><button class="del" data-a="delO">Apagar</button></div></div>`}).join('')||`<p>${q?'Nada encontrado.':'Nenhum orçamento salvo.'}</p>`}
+
+campos($('fs'),[['os','Número da OS','number'],['cliente','Nome do cliente'],['whats','WhatsApp do cliente (com DDD)','tel'],['aparelho','Aparelho/modelo'],['defeito','Defeito relatado','area'],['servico','Serviço a realizar'],['valor','Valor do orçamento (R$)','money'],['sinal','Sinal/entrada (R$)','money'],['entrada','Data de entrada','date'],['prazo','Prazo previsto de entrega','date'],['garantia','Garantia (opcional)'],['obs','Observações','area'],['status','Status','status']]);
+const saldo=s=>cent(num(s.valor)-num(s.sinal));
+const verSaldo=()=>$('saldoS').textContent='Saldo: '+BRL(saldo(dados($('fs'))));
+$('fs').oninput=verSaldo;
+function abreS(o,id){editS=id||null;$('tS').textContent=id?'Editar serviço':'Novo serviço';preenche($('fs'),o);$('boxS').hidden=false;verSaldo();aba('serv');$('boxS').scrollIntoView()}
+const novoS=(extra={})=>({os:Math.max(ultimaOS,0,...servs.map(s=>+s.os))+1,entrada:hoje(),status:ST[0],...extra});
+$('novo').onclick=()=>{orcOrigem=null;abreS(novoS())};
+$('cancelarS').onclick=()=>$('boxS').hidden=true;
+$('salvarS').onclick=async()=>{const s=dados($('fs'));
+  if(!(+s.os>0))return toast('Informe o número da OS.');
+  if(servs.some(x=>+x.os===+s.os&&x.id!==editS))return toast('Já existe um serviço com essa OS.');
+  if(!s.cliente.trim()&&!s.aparelho.trim())return toast('Preencha o cliente ou o aparelho.');
+  const r={...s,id:editS||'s'+Date.now(),tipo:'os',orc:editS?servs.find(x=>x.id===editS)?.orc||'':orcOrigem||''};
+  const n=Math.max(ultimaOS,+s.os);
+  $('salvarS').disabled=true;
+  if(await gravar(async()=>{await store.set(r);await store.set({id:'cfg',ultimaOS:n})})){ultimaOS=n;servs=[r,...servs.filter(x=>x.id!==r.id)];editS=null;$('boxS').hidden=true;listaS();toast('Serviço salvo')}
+  $('salvarS').disabled=false};
+
+function msgOS(s){const ap=s.aparelho?' ('+s.aparelho.trim()+')':'',l=[`Olá${s.cliente?', '+s.cliente.trim():''}!`];
+  const f={'Recebido':'Recebemos seu aparelho','Em análise':'Seu aparelho está em análise','Aguardando peça':'Seu aparelho está aguardando peça','Em conserto':'Seu aparelho está em conserto','Pronto para retirada':'Seu aparelho está pronto para retirada','Entregue':'Registramos a entrega do seu aparelho'};
+  l.push(f[s.status]+ap+'.','OS nº '+s.os);if(s.servico)l.push('Serviço: '+s.servico.trim());
+  if(s.status==='Pronto para retirada'){if(saldo(s)>0)l.push('Saldo na retirada: '+BRL(saldo(s)))}
+  else if(s.status!=='Entregue'){if(num(s.valor))l.push('Valor do orçamento: '+BRL(num(s.valor)));if(num(s.sinal))l.push('Sinal/entrada: '+BRL(num(s.sinal)));if(s.prazo)l.push('Previsão de entrega: '+dataBR(s.prazo))}
+  if(s.garantia)l.push('Garantia: '+s.garantia.trim());l.push('','Conect Cell');return l.join('\n')}
+const zap=t=>{let d=String(t||'').replace(/\D/g,'').replace(/^0+/,'');if(d.length===10||d.length===11)d='55'+d;return d.length>=12?d:''};
+const atrasado=s=>s.prazo&&s.prazo<hoje()&&!ST.slice(4).includes(s.status);
+function listaS(){const ab=servs.filter(s=>s.status!=='Entregue');
+  $('resumo').innerHTML=[['Em aberto',ab.length],['Prontos para retirada',ab.filter(s=>s.status===ST[4]).length],['Atrasados',ab.filter(atrasado).length],['Saldo a receber',BRL(cent(ab.reduce((t,s)=>t+Math.max(0,saldo(s)),0)))]].map(([a,b])=>`<div class="card" style="margin:0">${a}<span class="n">${b}</span></div>`).join('');
+  const q=norm($('bs').value).replace(/^os\s*/,''),fil=$('filtro').value;
+  const l=servs.filter(s=>(!fil||s.status===fil)&&norm(s.cliente+' '+s.aparelho+' '+s.os).includes(q)).sort((a,b)=>b.os-a.os);
+  $('ls').innerHTML=l.map(s=>{const m=msgOS(s),w=zap(s.whats);return `<div class="card ${atrasado(s)?'atr':''}" data-id="${s.id}"><b>OS ${esc(s.os)}: ${esc(s.cliente||'Sem nome')}</b><br>${esc(s.aparelho)}<br><b>${s.status}${atrasado(s)?' (ATRASADO)':''}</b>${s.defeito?'<br>Defeito: '+esc(s.defeito):''}${s.servico?'<br>Serviço: '+esc(s.servico):''}<br>Entrada: ${dataBR(s.entrada)}${s.prazo?'<br>Previsão: '+dataBR(s.prazo):''}${s.obs?'<br>Obs.: '+esc(s.obs):''}${linha('Valor',BRL(num(s.valor)))}${linha('Sinal',BRL(num(s.sinal)))}${linha('Saldo',BRL(saldo(s)),'big')}<details><summary>Ver mensagem de WhatsApp</summary><pre>${esc(m)}</pre></details><div class="g"><button data-a="copS">Copiar mensagem</button>${w?`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/${w}?text=${encodeURIComponent(m)}">Abrir WhatsApp</a>`:''}<button data-a="editS">Editar</button><button class="del" data-a="delS">Apagar</button></div></div>`}).join('')||`<p>${q||fil?'Nada encontrado.':'Nenhum serviço cadastrado.'}</p>`}
+
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab)return aba(b.dataset.tab);const a=b.dataset.a;if(!a)return;
+  const id=b.closest('[data-id]').dataset.id,o=orcs.find(x=>x.id===id),s=servs.find(x=>x.id===id);
+  if(a==='editO'){preenche($('fo'),o);sel.value='';editO=id;$('tOrc').textContent='Editando orçamento salvo';calc();aba('calc')}
+  if(a==='copO')copia(msgOrc(o));
+  if(a==='virar'){const ja=servs.find(x=>x.orc===id);if(ja){toast('Este orçamento já é a OS '+ja.os);return abreS(ja,ja.id)}
+    const c=contas(o),br=v=>v.toFixed(2).replace('.',',');orcOrigem=id;
+    abreS(novoS({cliente:o.cliente,aparelho:o.aparelho,servico:o.servico,valor:br(c.total),sinal:br(num(o.sinal)),garantia:o.garantia,obs:o.prazo?'Prazo no orçamento: '+o.prazo:''}));toast('Confira os dados e toque em Salvar serviço')}
+  if(a==='copS')copia(msgOS(s));
+  if(a==='editS')abreS(s,id);
+  if(a==='delO'&&await confirma(`Apagar o orçamento de ${o.cliente||o.aparelho}?`)&&await gravar(()=>store.del(id))){orcs=orcs.filter(x=>x.id!==id);if(editO===id)limpar();listaH()}
+  if(a==='delS'&&await confirma(`Apagar a OS ${s.os}?`)&&await gravar(()=>store.del(id))){servs=servs.filter(x=>x.id!==id);if(editS===id)$('boxS').hidden=true;listaS()}
+});
+$('filtro').innerHTML='<option value="">Todos</option>'+ST.map(s=>`<option>${s}</option>`).join('');
+$('bh').oninput=listaH;$('bs').oninput=$('filtro').onchange=listaS;
+aba('calc');calc();iniciar();
+</script></body></html>
